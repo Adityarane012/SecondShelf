@@ -52,9 +52,8 @@ def check_groq_api(key):
         from groq import Groq
         client = Groq(api_key=key)
         response = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model="openai/gpt-oss-20b",
             messages=[{"role": "user", "content": "Reply with the single word: OK"}],
-            max_tokens=5,
         )
         reply = response.choices[0].message.content.strip()
         print(f"  ✓ Groq API responded: '{reply}'")

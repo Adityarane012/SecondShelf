@@ -1,7 +1,7 @@
 """
 classify.py — SecondShelf Phase 2: The Librarian
 =================================================
-Auto-classifies raw JSON captures using Groq (llama3-8b-8192) into the PARA framework.
+Auto-classifies raw JSON captures using Groq (openai/gpt-oss-20b) into the PARA framework.
 Writes the classified notes as Markdown files with YAML frontmatter in wiki/.
 
 Usage:
@@ -36,7 +36,7 @@ WIKI_DIR = BASE_DIR / "wiki"
 PROMPTS_DIR = BASE_DIR / "prompts"
 PROMPT_FILE = PROMPTS_DIR / "classify_prompt.txt"
 
-MODEL_NAME = "llama-3.1-8b-instant"
+MODEL_NAME = "openai/gpt-oss-20b"
 MAX_CONTENT_CHARS = 6000  # Edge case E2-6
 VALID_CATEGORIES = {"Projects", "Areas", "Resources", "Archives"}
 

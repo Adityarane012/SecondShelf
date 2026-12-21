@@ -5,7 +5,7 @@ SecondShelf is an automated, AI-powered "Second Brain" built on top of the PARA 
 ## 🚀 Features
 
 - **Instant Capture**: Dump raw thoughts, URLs, and files instantly via the CLI without worrying about organization.
-- **AI Classification**: Automatically structures and categorizes notes into Projects, Areas, Resources, and Archives using Groq (Llama-3.1).
+- **AI Classification**: Automatically structures and categorizes notes into Projects, Areas, Resources, and Archives using Groq (gpt-oss-20b).
 - **Semantic Auto-Linking**: Runs a local embedding model (`sentence-transformers`) to discover hidden relationships between your notes and weaves them together using bidirectional links.
 - **Interactive Graph UI**: A browser-based force-directed knowledge graph to visually explore how your thoughts connect.
 - **The Oracle (RAG Engine)**: Ask conversational questions and get answers synthesized directly from your notes, complete with source citations.
@@ -74,7 +74,7 @@ python ask.py "What did I write about machine learning?"
 
 ## 🏗️ Architecture
 
-- **LLM**: [Groq](https://groq.com/) running `llama-3.1-8b-instant` for blazing fast categorization and Q&A synthesis.
+- **LLM**: [Groq](https://groq.com/) running `openai/gpt-oss-20b` for blazing fast categorization and Q&A synthesis.
 - **Embeddings**: Local `all-MiniLM-L6-v2` via `sentence-transformers` for fast, offline semantic linking.
 - **Graph Visualization**: `vis-network` rendered inside a `Streamlit` application.
 - **Storage**: Plain-text Markdown files with YAML frontmatter. Future-proof and entirely portable!

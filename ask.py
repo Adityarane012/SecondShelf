@@ -122,7 +122,7 @@ def assemble_context(top_results, file_map) -> tuple[str, list[dict]]:
     return "\n".join(context_parts), sources
 
 def call_llm(question: str, context: str) -> str:
-    """Call Groq API (llama3-8b-8192) with assembled prompt."""
+    """Call Groq API (openai/gpt-oss-20b) with assembled prompt."""
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         return "Error: GROQ_API_KEY not found in .env"
@@ -146,7 +146,7 @@ def call_llm(question: str, context: str) -> str:
             messages=[
                 {"role": "system", "content": prompt}
             ],
-            model="llama-3.1-8b-instant",
+            model="openai/gpt-oss-20b",
         )
         return chat_completion.choices[0].message.content
     except Exception as e:
