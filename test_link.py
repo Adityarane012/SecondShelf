@@ -84,6 +84,22 @@ class TestLinkEngine(unittest.TestCase):
         self.assertIn("id1", post2.metadata["links"])
         self.assertEqual(post3.metadata["links"], [])
 
+    def test_stale_links_are_dropped(self):
+        self.create_note("id1", "Only note", "Body.")
+        path = self.wiki_dir / "id1.md"
+        post = frontmatter.load(path)
+        post.metadata["links"] = ["deleted-note"]
+        path.write_text(frontmatter.dumps(post), encoding="utf-8")
+
+        original_embed = link.embed_note
+        link.embed_note = lambda uuid, fm_post: [1.0, 0.0]
+        try:
+            link.link_all()
+        finally:
+            link.embed_note = original_embed
+
+        self.assertEqual(frontmatter.load(path).metadata["links"], [])
+
     def test_prune_embeddings(self):
         store = {"stale_1": [1,2,3], "active_1": [4,5,6]}
         active = {"active_1"}

@@ -123,9 +123,9 @@ def link_all(force: bool = False):
         save_embeddings(store)
         print(f"ℹ Generated {embedded_count} new embeddings.")
 
-    # E3-3: Need at least 2 notes to link
-    if len(store) < 2:
-        print("Only 1 note — need 2+ to auto-link.")
+    # No early return for a single note: it may still hold a link to a deleted one.
+    if not store:
+        print("No notes with content to link.")
         return
 
     # 2. Similarity & Linking
@@ -174,19 +174,14 @@ def link_all(force: bool = False):
             connections[u2].add(u1)
             
     # Inject links into files
-    for uid, targets in connections.items():
-        if not targets:
-            continue
-            
-        fpath = uuid_to_path.get(uid)
-        if not fpath: continue
-        
+    links_removed = 0
+    for uid, fpath in uuid_to_path.items():
+        targets = connections.get(uid, set())
         post = frontmatter.load(fpath)
         existing_links = post.metadata.get("links") or [] # E3-10
         
         # Determine if we actually need to write
-        new_links = list(set(existing_links + list(targets))) # E3-9
-        new_links.sort()
+        new_links = sorted(targets) # E3-9: replace, so stale links drop out
         
         # Only rewrite if there's a diff
         if set(existing_links) != set(new_links):
@@ -194,8 +189,11 @@ def link_all(force: bool = False):
             with open(fpath, "w", encoding="utf-8") as f:
                 frontmatter.dump(post, f)
             links_added += len(set(new_links) - set(existing_links))
-            print(f"  ✓ {fpath.name} linked to {len(targets)} notes")
+            links_removed += len(set(existing_links) - set(new_links))
+            print(f"  ✓ {fpath.name} now linked to {len(targets)} notes")
             
+    if links_removed:
+        print(f"Removed {links_removed} stale links.")
     if links_added == 0:
         print("0 new links created.")
     else:
