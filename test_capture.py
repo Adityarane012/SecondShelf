@@ -85,15 +85,13 @@ created.append(path)
 
 ok("file: happy path, schema correct")
 
-# 6. File — duplicate detection via real CLI (uses real raw/, exits 0 on dup)
-import subprocess
-result = subprocess.run(
-    [sys.executable, "capture.py", "file", __file__],
-    capture_output=True, text=True, encoding="utf-8", errors="replace"
-)
-# Either it found a dup (exit 0 + "already been captured") or freshly captured (exit 0 + ".json")
-assert result.returncode == 0, f"Expected exit 0, got {result.returncode}\n{result.stderr}"
-ok("file: duplicate detection exits cleanly (no crash)")
+# 6. File — duplicate detection (exits 0 without capturing again)
+try:
+    capture.handle_file(str(this_file))
+    assert False, "Should have exited"
+except SystemExit as e:
+    assert e.code == 0
+ok("file: duplicate is skipped")
 
 
 # 7. File — nonexistent path
