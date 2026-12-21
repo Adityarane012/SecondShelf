@@ -9,6 +9,10 @@ Usage:
 import sys
 import os
 
+# Force UTF-8 output on Windows
+if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 def check_python_version():
     version = sys.version_info
     assert version >= (3, 10), f"Python 3.10+ required, found {version.major}.{version.minor}"
@@ -40,7 +44,7 @@ def check_env():
     if not key or key == "gsk_...":
         print("  ✗ GROQ_API_KEY not set — edit your .env file")
         return False
-    print(f"  ✓ GROQ_API_KEY found ({key[:8]}...)")
+    print("  ✓ GROQ_API_KEY found")
     return True
 
 def check_groq_api(key):
@@ -48,7 +52,7 @@ def check_groq_api(key):
         from groq import Groq
         client = Groq(api_key=key)
         response = client.chat.completions.create(
-            model="llama3-8b-8192",
+            model="llama-3.1-8b-instant",
             messages=[{"role": "user", "content": "Reply with the single word: OK"}],
             max_tokens=5,
         )
