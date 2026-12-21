@@ -16,12 +16,13 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 
 from dotenv import load_dotenv
 import frontmatter
 from groq import Groq
 import groq
+from pypdf import PdfReader
 
 # Force UTF-8 output on Windows
 if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
@@ -69,8 +70,23 @@ def clean_json_response(text: str) -> str:
     return text
 
 
-def classify_note(content: str, client: Groq, prompt_template: str) -> Dict[str, Any]:
-    """Call Groq API to classify content, handling retries and rate limits."""
+def extract_text(path: Path) -> str:
+    """Text of a captured file; "" if it has none we can read (images, scans, binaries)."""
+    if path.suffix.lower() == ".pdf":
+        try:
+            return "\n".join(page.extract_text() or "" for page in PdfReader(path).pages).strip()
+        except Exception as e:
+            print(f"  ⚠ Could not read PDF: {e}")
+            return ""
+    data = path.read_bytes()
+    if b"\0" in data:
+        return ""
+    # ponytail: UTF-8 only, other encodings lose some characters
+    return data.decode("utf-8-sig", errors="replace")
+
+
+def classify_note(content: str, client: Groq, prompt_template: str) -> Optional[Dict[str, Any]]:
+    """Call Groq API to classify content. None means it failed and should be retried."""
     # Edge case E2-6: Truncate before sending to LLM to stay under token limits
     if len(content) > MAX_CONTENT_CHARS:
         content = content[:MAX_CONTENT_CHARS]
@@ -92,13 +108,13 @@ def classify_note(content: str, client: Groq, prompt_template: str) -> Dict[str,
                 parsed = json.loads(cleaned)
             except json.JSONDecodeError:
                 # E2-3 fallback
-                print("  ⚠ Failed to parse JSON from LLM response. Defaulting to Resources.")
-                return {"category": "Resources", "tags": [], "summary": ""}
+                print("  ⚠ Failed to parse JSON from LLM response. Will retry next run.")
+                return None
             
             # E2-4: Validate keys
             if not isinstance(parsed, dict) or "category" not in parsed or "summary" not in parsed or "tags" not in parsed:
-                print("  ⚠ Missing required keys in LLM response. Defaulting to Resources.")
-                return {"category": "Resources", "tags": [], "summary": ""}
+                print("  ⚠ Missing required keys in LLM response. Will retry next run.")
+                return None
                 
             # E2-5: Validate category
             if parsed["category"] not in VALID_CATEGORIES:
@@ -127,8 +143,8 @@ def classify_note(content: str, client: Groq, prompt_template: str) -> Dict[str,
                 print(f"  ⚠ Rate limit hit. Waiting {retry_after}s before retry ({attempt + 1}/{max_retries})...")
                 time.sleep(retry_after)
             else:
-                print("  ⚠ Rate limit retries exhausted. Skipping.")
-                return {"category": "Resources", "tags": [], "summary": ""}
+                print("  ⚠ Rate limit retries exhausted. Will retry next run.")
+                return None
                 
         except groq.APIConnectionError as e:
             # E2-1: API down or unreachable
@@ -137,14 +153,14 @@ def classify_note(content: str, client: Groq, prompt_template: str) -> Dict[str,
                 print(f"  ⚠ API Connection Error. Retrying in {backoff}s ({attempt + 1}/{max_retries})...")
                 time.sleep(backoff)
             else:
-                print(f"  ⚠ API Connection Errors exhausted. Skipping.")
-                return {"category": "Resources", "tags": [], "summary": ""}
+                print(f"  ⚠ API Connection Errors exhausted. Will retry next run.")
+                return None
                 
         except Exception as e:
             print(f"  ⚠ Unexpected API error: {e}")
-            return {"category": "Resources", "tags": [], "summary": ""}
+            return None
             
-    return {"category": "Resources", "tags": [], "summary": ""}
+    return None
 
 
 def write_wiki_note(raw_data: Dict[str, Any], classification: Dict[str, Any], out_path: Path):
@@ -215,31 +231,33 @@ def classify_all(force: bool = False):
             stats["Errors"] += 1
             continue
             
-        # E2-13: Extract content from sibling files
-        content = ""
-        content_txt = folder / "content.txt"
-        if content_txt.exists():
-            with open(content_txt, "r", encoding="utf-8", errors="replace") as f:
-                content = f.read()
+        # E2-13: Extract content from the sibling file (absent if too large to copy)
+        content_file = folder / "content.txt"
+        if not content_file.exists():
+            content_file = folder / f"content{raw_data.get('file_extension', '')}"
+        if content_file.exists():
+            content = extract_text(content_file)
+        elif raw_data.get("type") == "file":
+            content = ""
         else:
-            # Maybe it's a binary file
-            ext = raw_data.get("file_extension", "")
-            if ext and (folder / f"content{ext}").exists():
-                content = "" # Binary file content is skipped for LLM
-            else:
-                print(f"  ⚠ Missing content file in {folder.name}. Skipping classification.")
-                stats["Errors"] += 1
-                continue
-                
+            print(f"  ⚠ Missing content file in {folder.name}. Skipping classification.")
+            stats["Errors"] += 1
+            continue
+            
         # Attach content to raw_data so write_wiki_note gets it
         raw_data["content"] = content
         
         # Special case: if content is empty (e.g. failed fetch), we can just mark it Resources
         if not content.strip():
             print("  ℹ Empty content, assigning to Resources.")
-            classification = {"category": "Resources", "tags": [], "summary": "Empty capture"}
+            summary = raw_data.get("file_name") or "Empty capture"
+            classification = {"category": "Resources", "tags": [], "summary": summary}
         else:
             classification = classify_note(content, client, prompt_template)
+
+        if classification is None:
+            stats["Errors"] += 1
+            continue
             
         write_wiki_note(raw_data, classification, out_path)
         stats[classification["category"]] += 1

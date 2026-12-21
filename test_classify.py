@@ -48,8 +48,8 @@ class MockClient:
 # E2-4: Wrong keys
 client = MockClient('{"wrong_key": "Projects"}')
 result = classify.classify_note("test", client, "prompt")
-assert result["category"] == "Resources", f"Expected fallback, got {result}"
-ok("classify_note falls back to Resources on missing keys")
+assert result is None, f"Expected None so it is retried, got {result}"
+ok("classify_note returns None on missing keys, so it is retried")
 
 # E2-5: Invalid Category
 client = MockClient('{"category": "Invalid", "tags": [], "summary": "test"}')
@@ -62,6 +62,47 @@ client = MockClient('{"category": "Projects", "tags": "not a list", "summary": "
 result = classify.classify_note("test", client, "prompt")
 assert result["tags"] == []
 ok("classify_note resets tags to empty list if not a list")
+
+# A failed call writes no wiki note; the next run picks it up again
+import shutil, tempfile
+tmp = Path(tempfile.mkdtemp())
+(tmp / "raw" / "cap").mkdir(parents=True)
+(tmp / "raw" / "cap" / "meta.json").write_text(json.dumps({"id": "1", "timestamp": "t", "type": "note"}), encoding="utf-8")
+(tmp / "raw" / "cap" / "content.txt").write_text("hello", encoding="utf-8")
+classify.RAW_DIR, classify.WIKI_DIR = tmp / "raw", tmp / "wiki"
+classify.init_groq = lambda: MockClient("not json")
+classify.classify_all()
+assert not (tmp / "wiki" / "cap.md").exists()
+classify.init_groq = lambda: MockClient('{"category": "Areas", "tags": [], "summary": "s"}')
+classify.classify_all()
+assert frontmatter.load(tmp / "wiki" / "cap.md")["category"] == "Areas"
+shutil.rmtree(tmp)
+ok("failed classification is retried on the next run")
+
+# File captures: text is read whatever the extension, binaries are left empty
+tmp = Path(tempfile.mkdtemp())
+(tmp / "content.md").write_text("# Heading", encoding="utf-8")
+(tmp / "content.bin").write_bytes(b"\x89PNG\x00\x01")
+(tmp / "content.pdf").write_bytes(b"not a pdf")
+assert classify.extract_text(tmp / "content.md") == "# Heading"
+assert classify.extract_text(tmp / "content.bin") == ""
+assert classify.extract_text(tmp / "content.pdf") == ""
+# A real one-page PDF, built by hand so no extra dependency is needed
+objs = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+        b"<</Length 41>>stream\nBT /F1 12 Tf 10 100 Td (Hello PDF) Tj ET\nendstream",
+        b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+pdf, offsets = b"%PDF-1.4\n", []
+for n, body in enumerate(objs, 1):
+    offsets.append(len(pdf))
+    pdf += b"%d 0 obj" % n + body + b"endobj\n"
+xref = len(pdf)
+pdf += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+pdf += b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % xref
+(tmp / "content.pdf").write_bytes(pdf)
+assert "Hello PDF" in classify.extract_text(tmp / "content.pdf")
+shutil.rmtree(tmp)
+ok("extract_text reads text and PDF files, skips binaries")
 
 # 3. Test Wiki Writer
 test_raw = {
