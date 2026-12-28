@@ -67,20 +67,14 @@
   <script type="text/javascript">
     // --- PAYLOAD INJECTION ---
     // app.py will replace this string with the actual JSON payload
-    const rawPayload = `__GRAPH_JSON_PAYLOAD__`;
-    let graphData = { nodes: [], edges: [] };
-    
-    try {
-        graphData = JSON.parse(rawPayload);
-    } catch(e) {
-        console.error("Failed to parse graph payload. Defaulting to empty.", e);
-    }
+    // A JSON document is already a JavaScript literal. Wrapping it in a template
+    // string would reinterpret its backslashes, backticks and ${...}.
+    const graphData = __GRAPH_JSON_PAYLOAD__;
 
     // --- STRIP HTML FUNCTION (E5-6) ---
     function stripHtml(html) {
-       let tmp = document.createElement("DIV");
-       tmp.innerHTML = html;
-       return tmp.textContent || tmp.innerText || "";
+       // DOMParser builds an inert document: nothing in a captured note runs
+       return new DOMParser().parseFromString(html, "text/html").body.textContent || "";
     }
 
     // --- NODE PREPROCESSING ---

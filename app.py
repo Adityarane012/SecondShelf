@@ -58,7 +58,8 @@ def main():
         html_template = f.read()
         
     # Inject JSON payload into HTML
-    json_payload = json.dumps(graph_data, ensure_ascii=False)
+    # "<" is escaped so note text cannot close the <script> block it sits in
+    json_payload = json.dumps(graph_data, ensure_ascii=False).replace("<", "\\u003c")
     # Using replace ensures we don't trip over other brackets
     html_content = html_template.replace("__GRAPH_JSON_PAYLOAD__", json_payload)
     
