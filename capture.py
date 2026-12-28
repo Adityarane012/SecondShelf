@@ -200,7 +200,7 @@ def handle_url(url: str) -> Path:
     # Edge case E1-12: duplicate URL check
     dupes = existing_urls()
     if url in dupes:
-        print(f"  ⚠ URL already captured (id: {dupes[url]}). Use --force to re-capture.")
+        print(f"  ⚠ URL already captured (id: {dupes[url]}).")
         print(f"  Skipping.")
         sys.exit(0)
 
