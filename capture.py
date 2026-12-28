@@ -113,7 +113,8 @@ def existing_urls() -> dict:
         try:
             with open(capture_file, encoding="utf-8") as f:
                 data = json.load(f)
-            if data.get("type") == "url":
+            # A failed fetch is not a duplicate: capturing again is the retry
+            if data.get("type") == "url" and not data.get("fetch_failed"):
                 urls[data.get("source", "")] = data["id"]
         except Exception:
             pass

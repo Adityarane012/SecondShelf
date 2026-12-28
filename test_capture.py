@@ -144,6 +144,26 @@ try:
 finally:
     requests.Session.get = original_get  # restore
 
+# 11. URL — a failed fetch can be retried, a successful one is then a duplicate
+def offline(self, url, **kwargs):
+    raise requests.exceptions.ConnectionError()
+
+try:
+    requests.Session.get = offline
+    created.append(capture.handle_url("https://example.org"))
+    requests.Session.get = lambda self, url, **kwargs: FakeResponse()
+    path = capture.handle_url("https://example.org")
+    assert load(path)["fetch_failed"] is False
+    created.append(path)
+    try:
+        capture.handle_url("https://example.org")
+        assert False, "Should have exited"
+    except SystemExit as e:
+        assert e.code == 0
+    ok("url: failed fetch is retried, successful capture is deduplicated")
+finally:
+    requests.Session.get = original_get
+
 # ── cleanup ──────────────────────────────────────────────────────────────────
 for f in created:
     if f and f.exists():
