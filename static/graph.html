@@ -56,6 +56,11 @@
       border-radius: 4px;
       color: #fff;
     }
+    .tooltip-tags {
+      margin-top: 4px;
+      font-size: 11px;
+      color: #888;
+    }
     .tooltip-content {
       margin-top: 8px;
       font-size: 13px;
@@ -101,19 +106,25 @@
         const safeSummary = stripHtml(n.label || "");
         const safeContent = stripHtml(n.content || "");
         
-        const tooltipHtml = `
-            <div>
-                <div class="tooltip-category" style="background-color: ${n.color}">${n.category}</div>
-                <div><strong>${safeSummary}</strong></div>
-                ${n.tags && n.tags.length > 0 ? `<div style="margin-top: 4px; font-size: 11px; color: #888;">#${n.tags.join(" #")}</div>` : ""}
-                ${safeContent ? `<div class="tooltip-content">"${safeContent}"</div>` : ""}
-            </div>
-        `;
+        // vis-network 9+ shows a string title as plain text, so build an element.
+        // textContent keeps note text, tags and category from being read as HTML.
+        const tooltip = document.createElement("div");
+        const addLine = (tag, className, text) => {
+            const el = tooltip.appendChild(document.createElement(tag));
+            el.className = className;
+            el.textContent = text;
+            return el;
+        };
+        addLine("div", "tooltip-category", n.category).style.backgroundColor = n.color;
+        tooltip.appendChild(document.createElement("br"));
+        addLine("strong", "", safeSummary);
+        if (n.tags && n.tags.length > 0) addLine("div", "tooltip-tags", "#" + [].concat(n.tags).join(" #"));
+        if (safeContent) addLine("div", "tooltip-content", `"${safeContent}"`);
 
         return {
             id: n.id,
             label: displayLabel,
-            title: tooltipHtml,
+            title: tooltip,
             color: {
                 background: n.color,
                 border: n.color,
