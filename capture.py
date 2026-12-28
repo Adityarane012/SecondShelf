@@ -73,13 +73,20 @@ def save_capture(data: dict) -> Path:
         json.dump(data, f, ensure_ascii=False, indent=2)
         
     if data["type"] == "file" and data.get("copied_to_raw") and raw_source:
-        ext = data.get("file_extension", "")
-        shutil.copy2(raw_source, tmp_path / f"content{ext}")
-    elif data["type"] in ("note", "url"):
+        copy = tmp_path / f"content{data.get('file_extension', '')}"
+        shutil.copy2(raw_source, copy)
+        if file_hash(copy) != file_hash(raw_source):
+            raise OSError(f"copy of {raw_source} does not match the original")
+    elif content or data["type"] in ("note", "url"):
         with open(tmp_path / "content.txt", "w", encoding="utf-8") as f:
             f.write(content)
-            
-    tmp_path.rename(out_path)
+
+    if out_path.exists():  # a retried URL fetch refills its own folder
+        for part in tmp_path.iterdir():
+            part.replace(out_path / part.name)
+        tmp_path.rmdir()
+    else:
+        tmp_path.rename(out_path)
     return out_path
 
 
@@ -122,34 +129,43 @@ def existing_urls() -> dict:
 
 
 
+def failed_url_capture(url: str):
+    """(folder name, id) of an earlier capture of this URL whose fetch failed, else None."""
+    for meta_file in RAW_DIR.glob("*/meta.json"):
+        try:
+            with open(meta_file, encoding="utf-8") as f:
+                data = json.load(f)
+            if data.get("type") == "url" and data.get("source") == url and data.get("fetch_failed"):
+                return meta_file.parent.name, data["id"]
+        except Exception:
+            pass
+    return None
+
+
 def migrate_legacy_json():
-    """Migrate old flat JSON files to the new directory structure."""
+    """Copy old flat JSON captures into the folder layout. Originals are never touched."""
     if not RAW_DIR.exists(): return
     for old_file in RAW_DIR.glob("*.json"):
         if old_file.name == "meta.json": continue
         try:
             with open(old_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            
+
             # Reconstruct the _folder param
             dt = data["timestamp"][:10]
             data["_folder"] = f"{dt}_{data['id'][:8]}"
-            
-            # If it was a file, we need to move the actual file into the folder
+            if (RAW_DIR / data["_folder"]).exists():
+                continue  # already migrated
+
             if data.get("type") == "file" and data.get("raw_copy_path"):
                 old_bin = Path(data["raw_copy_path"])
                 if old_bin.exists():
                     data["raw_copy_source"] = str(old_bin)
-                    
+                    data["copied_to_raw"] = True
+                    data.setdefault("file_extension", old_bin.suffix.lower())
+
             save_capture(data)
-            old_file.unlink()
-            
-            # Clean up the old binary file if it existed
-            if data.get("type") == "file" and data.get("raw_copy_path"):
-                old_bin = Path(data["raw_copy_path"])
-                if old_bin.exists(): old_bin.unlink()
-                
-            print(f"  ℹ Migrated legacy capture: {old_file.name}")
+            print(f"  ℹ Migrated legacy capture: {old_file.name} (original kept)")
         except Exception as e:
             print(f"  ⚠ Failed to migrate {old_file.name}: {e}")
 
@@ -230,9 +246,8 @@ def handle_url(url: str) -> Path:
             # Edge case E1-13: binary content (PDF, image, etc.)
             content_type = response.headers.get("Content-Type", "")
             if "text/html" not in content_type:
-                print(f"  ⚠ Non-HTML content type: {content_type}. "
-                      f"Storing URL only (consider using 'file' capture instead).")
-                fetch_failed = True
+                print(f"  ℹ Non-HTML content type: {content_type}. "
+                      f"Saved as a bookmark (use 'file' capture to keep the content).")
             else:
                 soup = BeautifulSoup(response.text, "html.parser")
 
@@ -273,6 +288,9 @@ def handle_url(url: str) -> Path:
         fetch_failed = True
 
     meta = generate_metadata()
+    earlier = failed_url_capture(url)
+    if earlier:
+        meta["_folder"], meta["id"] = earlier
     data = {
         **meta,
         "type": "url",

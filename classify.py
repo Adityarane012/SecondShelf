@@ -231,6 +231,12 @@ def classify_all(force: bool = False):
             stats["Errors"] += 1
             continue
             
+        # Nothing was fetched: wait for a retry, or the empty note would stick
+        if raw_data.get("type") == "url" and raw_data.get("fetch_failed"):
+            print("  ℹ URL was not fetched. Capture it again to retry.")
+            stats["Skipped"] += 1
+            continue
+
         # E2-13: Extract content from the sibling file (absent if too large to copy)
         content_file = folder / "content.txt"
         if not content_file.exists():
@@ -250,7 +256,8 @@ def classify_all(force: bool = False):
         # Special case: if content is empty (e.g. failed fetch), we can just mark it Resources
         if not content.strip():
             print("  ℹ Empty content, assigning to Resources.")
-            summary = raw_data.get("file_name") or "Empty capture"
+            summary = (raw_data.get("file_name") or raw_data.get("title")
+                       or raw_data.get("source") or "Empty capture")
             classification = {"category": "Resources", "tags": [], "summary": summary}
         else:
             classification = classify_note(content, client, prompt_template)

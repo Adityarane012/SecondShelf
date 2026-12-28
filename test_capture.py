@@ -150,10 +150,11 @@ def offline(self, url, **kwargs):
 
 try:
     requests.Session.get = offline
-    created.append(capture.handle_url("https://example.org"))
+    first = capture.handle_url("https://example.org")
     requests.Session.get = lambda self, url, **kwargs: FakeResponse()
     path = capture.handle_url("https://example.org")
     assert load(path)["fetch_failed"] is False
+    assert path == first, "a retry must reuse the failed folder"
     created.append(path)
     try:
         capture.handle_url("https://example.org")
@@ -163,6 +164,48 @@ try:
     ok("url: failed fetch is retried, successful capture is deduplicated")
 finally:
     requests.Session.get = original_get
+
+# 12. URL — a non-HTML address is a bookmark, captured once
+class PdfResponse:
+    status_code = 200
+    headers = {"Content-Type": "application/pdf"}
+
+try:
+    requests.Session.get = lambda self, url, **kwargs: PdfResponse()
+    path = capture.handle_url("https://example.org/paper.pdf")
+    assert load(path)["fetch_failed"] is False
+    created.append(path)
+    try:
+        capture.handle_url("https://example.org/paper.pdf")
+        assert False, "Should have exited"
+    except SystemExit as e:
+        assert e.code == 0
+    ok("url: non-HTML saved once as a bookmark")
+finally:
+    requests.Session.get = original_get
+
+# 13. Legacy migration copies everything and leaves the originals alone
+import tempfile
+with tempfile.TemporaryDirectory() as tmp:
+    capture.RAW_DIR = Path(tmp)
+    binary = Path(tmp) / "old.bin"
+    binary.write_bytes(b"binary")
+    records = {
+        "a.json": {"id": "aaaaaaaa-1", "timestamp": "2026-01-01T00:00:00+00:00", "type": "file",
+                   "raw_copy_path": str(binary)},
+        "b.json": {"id": "bbbbbbbb-1", "timestamp": "2026-01-01T00:00:00+00:00", "type": "clip",
+                   "content": "keep me"},
+    }
+    for name, record in records.items():
+        (Path(tmp) / name).write_text(json.dumps(record), encoding="utf-8")
+    capture.migrate_legacy_json()
+    capture.migrate_legacy_json()  # a second run changes nothing
+    assert all((Path(tmp) / name).exists() for name in records) and binary.exists()
+    assert (Path(tmp) / "2026-01-01_aaaaaaaa" / "content.bin").read_bytes() == b"binary"
+    assert (Path(tmp) / "2026-01-01_bbbbbbbb" / "content.txt").read_text() == "keep me"
+    assert not list(Path(tmp).glob(".tmp_*"))
+    capture.RAW_DIR = TEST_DIR
+ok("migration: copies are complete and originals stay")
 
 # ── cleanup ──────────────────────────────────────────────────────────────────
 for f in created:
